@@ -1,0 +1,751 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Arrow Escape</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<meta name="claude:search" content="Arrow Escape is a minimalist black-on-white arrow puzzle game with 1000 levels by Play And Win Gifts. Tap each black arrow snake to slide it off the board in the direction its head points, but only when its path is clear. Boards get bigger and harder, you get three hearts and three hints per level, and from level 16 each tap has a 20 second timer. A banner explains a free giveaway for players who finish 100 levels. Similar to arrows puzzle escape games.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&family=Nunito:wght@600;700;800&display=swap">
+<style>
+/* Layout: white page. Black giveaway banner with a collapsible "How to win", title + hearts, progress strip with tap timer, square canvas board with overlay, outlined action buttons. Every arrow is the same black; red marks a blocked move, blue marks a hint. */
+:root {
+  --bg: #ffffff;
+  --ink: #111111;
+  --muted: #6b6b6b;
+  --line: #e4e4e4;
+  --danger: #ff3b30;
+  --gold: #ffc20e;
+  --f-display: 'Fredoka', 'Trebuchet MS', system-ui, sans-serif;
+  --f-body: 'Nunito', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  color-scheme: light;
+}
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--f-body);
+  font-size: 15px;
+  display: flex;
+  justify-content: center;
+  padding-block: 10px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-tap-highlight-color: transparent;
+}
+.app { width: 100%; max-width: 560px; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.prize { background: var(--ink); color: #fff; border-radius: 18px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px; }
+.prize .tag { align-self: flex-start; background: var(--gold); color: var(--ink); font-family: var(--f-display); font-weight: 700; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; padding: 3px 10px; border-radius: 99px; }
+.prize p { margin: 0; font-weight: 700; line-height: 1.45; font-size: 14px; }
+.prize b { color: var(--gold); }
+.prize summary { cursor: pointer; font-family: var(--f-display); font-weight: 600; color: var(--gold); list-style: none; padding: 4px 0; font-size: 15px; }
+.prize summary::-webkit-details-marker { display: none; }
+.prize summary::after { content: ' \25BE'; }
+.prize details[open] summary::after { content: ' \25B4'; }
+.prize ol { margin: 6px 0 10px; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-weight: 700; font-size: 13.5px; line-height: 1.4; }
+.prize .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.prize .fine { font-size: 12px; color: #bdbdbd; font-weight: 700; }
+.email { user-select: all; -webkit-user-select: all; font-weight: 800; color: var(--gold); word-break: break-all; }
+.top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+h1 { margin: 0; font-family: var(--f-display); font-weight: 700; font-size: 28px; letter-spacing: .01em; line-height: 1.05; text-wrap: balance; }
+.sub { margin: 2px 0 0; color: var(--muted); font-weight: 800; font-size: 13px; letter-spacing: .06em; text-transform: uppercase; font-variant-numeric: tabular-nums; }
+.hearts { display: flex; gap: 4px; }
+.heart { width: 28px; height: 28px; fill: var(--danger); transition: transform .2s, fill .2s; }
+.heart.lost { fill: var(--line); transform: scale(.82); }
+.stat { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 14px; }
+.stat #left { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.track { flex: 1; height: 10px; border-radius: 99px; background: var(--line); overflow: hidden; }
+.fill { height: 100%; width: 0; border-radius: 99px; background: var(--ink); transition: width .35s ease; }
+.chip { font-family: var(--f-display); font-weight: 700; font-size: 15px; background: var(--ink); color: #fff; border-radius: 99px; padding: 3px 10px; min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.chip.low { background: var(--danger); }
+.boardWrap {
+  position: relative;
+  align-self: center;
+  border-radius: 22px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  box-shadow: 0 6px 0 rgba(0, 0, 0, .1);
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+.overlay {
+  position: absolute; inset: 0;
+  display: flex;
+  overflow: auto;
+  padding: 12px;
+  background: rgba(255, 255, 255, .88);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+.card {
+  width: min(100%, 330px);
+  margin: auto;
+  text-align: center;
+  padding: 20px 16px 16px;
+  border-radius: 24px;
+  background: #fff;
+  border: 2px solid var(--ink);
+  box-shadow: 0 6px 0 var(--ink);
+  animation: pop .38s cubic-bezier(.2, 1.4, .4, 1) both;
+}
+.card h2 { margin: 0 0 6px; font-family: var(--f-display); font-size: 25px; line-height: 1.1; text-wrap: balance; }
+.card p { margin: 0 0 12px; color: var(--muted); font-weight: 700; line-height: 1.45; font-size: 14px; }
+.stars { display: flex; justify-content: center; gap: 6px; margin-bottom: 10px; }
+.stars svg { width: 36px; height: 36px; fill: var(--line); }
+.stars svg.on { fill: var(--gold); animation: pop .5s cubic-bezier(.2, 1.6, .4, 1) both; }
+.stars svg.on:nth-child(2) { animation-delay: .12s; }
+.stars svg.on:nth-child(3) { animation-delay: .24s; }
+.ovMail { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 12px; }
+.ovMail .email { color: var(--ink); background: var(--line); padding: 6px 10px; border-radius: 10px; font-size: 14px; }
+@keyframes pop { from { transform: scale(.6); opacity: 0; } to { transform: scale(1); opacity: 1; } }
+.actions { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.btn {
+  font-family: var(--f-display);
+  font-weight: 600;
+  font-size: 16px;
+  color: var(--ink);
+  background: #fff;
+  border: 2px solid var(--ink);
+  border-radius: 16px;
+  padding: 9px 18px;
+  min-height: 46px;
+  cursor: pointer;
+  box-shadow: 0 4px 0 var(--ink);
+  transition: transform .08s, box-shadow .08s, opacity .2s;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+}
+.btn:active { transform: translateY(3px); box-shadow: 0 1px 0 var(--ink); }
+.btn:disabled { opacity: .35; cursor: default; }
+.btn.primary { background: var(--ink); color: #fff; }
+.btn.small { font-size: 14px; min-height: 36px; padding: 5px 12px; border-radius: 12px; box-shadow: 0 3px 0 var(--ink); }
+.prize .btn { background: #fff; color: var(--ink); border-color: #fff; box-shadow: 0 3px 0 rgba(255, 255, 255, .35); }
+.btn:focus-visible, canvas:focus-visible, summary:focus-visible { outline: 3px solid #2f7df6; outline-offset: 3px; }
+.help { margin: 0; text-align: center; color: var(--muted); font-size: 13px; font-weight: 700; line-height: 1.5; max-width: 46ch; align-self: center; }
+@media (prefers-reduced-motion: reduce) {
+  .card, .stars svg.on { animation: none; }
+  .fill, .heart { transition: none; }
+}
+</style>
+<style>[hidden]{display:none!important}</style>
+</head>
+<body>
+<div class="app">
+  <aside class="prize" aria-label="Giveaway">
+    <span class="tag">Play And Win Gifts &middot; free giveaway</span>
+    <p>The first 600 players to finish <b>100 levels</b> can win a <b>phone, earbuds</b> and more gifts. 100% free!</p>
+    <details>
+      <summary>How to win</summary>
+      <ol>
+        <li>Subscribe to <b>Play And Win Gifts</b> on YouTube and comment "Subscribed" on our video. A like from us means you are approved.</li>
+        <li>Finish <b>100 levels</b> of this game.</li>
+        <li>Email your subscribe screenshot and your Level 100 screenshot to <span class="email" id="emailTxt">newfor3one@gmail.com</span></li>
+        <li>Send us your address and we ship your gift.</li>
+      </ol>
+      <div class="row">
+        <button class="btn small" id="copyBtn" type="button">Copy email</button>
+        <a class="btn small" id="ytLink" href="#" target="_blank" rel="noopener noreferrer" hidden>YouTube channel</a>
+        <a class="btn small" id="igLink" href="#" target="_blank" rel="noopener noreferrer" hidden>Instagram</a>
+      </div>
+      <span class="fine">Email only, please. Instagram DMs are not answered. This giveaway is not sponsored or endorsed by YouTube or Instagram.</span>
+    </details>
+  </aside>
+
+  <header class="top">
+    <div>
+      <h1>Arrow Escape</h1>
+      <p class="sub" id="lvl">Level 1 / 1000</p>
+    </div>
+    <div class="hearts" id="hearts" role="img" aria-label="Hearts"></div>
+  </header>
+
+  <div class="stat">
+    <span id="left">Arrows left: 0</span>
+    <div class="track"><div class="fill" id="bar"></div></div>
+    <span class="chip" id="timer" hidden>20s</span>
+  </div>
+
+  <div class="boardWrap" id="boardWrap">
+    <canvas id="board" role="img" aria-label="Arrow puzzle board"></canvas>
+    <div class="overlay" id="overlay" hidden>
+      <div class="card">
+        <div class="stars" id="stars"></div>
+        <h2 id="ovTitle"></h2>
+        <p id="ovMsg"></p>
+        <div class="ovMail" id="ovMail" hidden>
+          <span class="email">newfor3one@gmail.com</span>
+          <button class="btn small" id="ovCopy" type="button">Copy email</button>
+        </div>
+        <button class="btn primary" id="ovBtn" type="button"></button>
+      </div>
+    </div>
+  </div>
+
+  <div class="actions">
+    <button class="btn" id="hintBtn" type="button">Hint (3)</button>
+    <button class="btn" id="restartBtn" type="button">Restart</button>
+    <button class="btn" id="soundBtn" type="button">Sound: On</button>
+  </div>
+
+  <p class="help" id="help"></p>
+</div>
+
+<script>
+(function () {
+  var MAX_LEVEL = 1000, PRIZE_LEVEL = 100, TIMER_FROM = 16, TIMER_SEC = 20, HINT_FREEZE = 3;
+  var EMAIL = 'newfor3one@gmail.com';
+  var LINKS = { youtube: '', instagram: '' };
+  var INK = '#111111';
+  var HEART = 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z';
+  var STAR = 'M12 2l3.09 6.26L22 9.27l-5 4.87 1.18 6.88L12 17.77l-6.18 3.25L7 14.14 2 9.27l6.91-1.01L12 2z';
+  var D4 = [[1, 0], [-1, 0], [0, 1], [0, -1]];
+  var RM = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  var HELP_BASE = 'Tap an arrow. If the way in front of its head is clear, it slides out. If not, you lose a heart. You get 3 hearts and 3 hints per level.';
+  var HELP_TIMER = ' Every tap has a 20-second timer. If it runs out you lose a heart.';
+
+  function $(id) { return document.getElementById(id); }
+  var cv = $('board'), ctx = cv.getContext('2d'), wrap = $('boardWrap');
+
+  var level = 1, N = 5, arrows = [], grid = [], hearts = 3, hints = 3;
+  var total = 0, left = 0, status = 'play', cs = 40, pad = 10, size = 300, dpr = 1;
+  var particles = [], combo = 0, soundOn = true, audio = null;
+  var timeLeft = TIMER_SEC, hintFreeze = 0, lastShown = -1;
+
+  try { level = Math.min(MAX_LEVEL, Math.max(1, parseInt(localStorage.getItem('arrowescape.level'), 10) || 1)); } catch (e) {}
+
+  function mulberry32(a) {
+    return function () {
+      a |= 0; a = a + 0x6D2B79F5 | 0;
+      var t = Math.imul(a ^ a >>> 15, 1 | a);
+      t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+      return ((t ^ t >>> 14) >>> 0) / 4294967296;
+    };
+  }
+
+  /* Difficulty: gentle for levels 1-15, then a steep climb that is at full strength by level 100.
+     The board keeps growing slowly afterwards (up to 16x16 at level 1000). */
+  function diff() {
+    if (level <= 15) return level / 15 * 0.15;
+    return Math.min(1, 0.3 + 0.7 * (level - 15) / 85);
+  }
+  function boardSize() {
+    if (level <= 15) return 5 + Math.floor((level - 1) / 7);
+    if (level <= 500) return Math.min(13, 8 + Math.floor((level - 16) / 7));
+    return Math.min(16, 14 + Math.floor((level - 500) / 250));
+  }
+
+  /* Every new arrow's ray (head to board edge) avoids all arrows placed before it,
+     so removing arrows in reverse placement order always works: each level is solvable.
+     Several candidate boards are built per level (same seeds every time) and the one with the
+     longest chain of "this arrow must wait for that one" is kept. */
+  function genOnce(seed) {
+    var rand = mulberry32(seed);
+    var s = diff();
+    var maxLen = 3 + Math.floor(s * 4);
+    var dens = 0.84 + 0.1 * s;
+    var greed = 1 + Math.floor(s * 7);
+    var straightP = 0.55 - 0.35 * s;
+    var g = new Array(N * N).fill(-1);
+    var rays = [];
+    for (var z = 0; z < N * N; z++) rays.push([]);
+    var list = [], filled = 0, target = Math.floor(N * N * dens);
+    function inb(r, c) { return r >= 0 && c >= 0 && r < N && c < N; }
+
+    function candidates() {
+      var out = [];
+      for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+        if (g[r * N + c] !== -1) continue;
+        for (var di = 0; di < 4; di++) {
+          var dr = D4[di][0], dc = D4[di][1];
+          var nr = r - dr, nc = c - dc;
+          if (!inb(nr, nc) || g[nr * N + nc] !== -1) continue;
+          var rr = r + dr, cc = c + dc, ok = true, rl = 0;
+          while (inb(rr, cc)) {
+            if (g[rr * N + cc] !== -1) { ok = false; break; }
+            rr += dr; cc += dc; rl++;
+          }
+          if (ok) out.push([r, c, di, rl]);
+        }
+      }
+      return out;
+    }
+
+    function build(cd) {
+      var h = [cd[0], cd[1]], d = D4[cd[2]];
+      var own = {};
+      var rr = h[0] + d[0], cc = h[1] + d[1];
+      while (inb(rr, cc)) { own[rr * N + cc] = true; rr += d[0]; cc += d[1]; }
+      var n = [h[0] - d[0], h[1] - d[1]];
+      var body = [h, n], used = {};
+      used[h[0] * N + h[1]] = true; used[n[0] * N + n[1]] = true;
+      var len = 2 + Math.floor(Math.pow(rand(), 0.9) * (maxLen - 1));
+      var prev = [-d[0], -d[1]];
+      while (body.length < len) {
+        var cur = body[body.length - 1];
+        var opts = D4.filter(function (dd) {
+          var a = cur[0] + dd[0], b = cur[1] + dd[1];
+          return inb(a, b) && g[a * N + b] === -1 && !used[a * N + b] && !own[a * N + b];
+        });
+        if (!opts.length) break;
+        var pick = null;
+        if (rand() < straightP) {
+          for (var i = 0; i < opts.length; i++) if (opts[i][0] === prev[0] && opts[i][1] === prev[1]) pick = opts[i];
+        }
+        if (!pick) pick = opts[Math.floor(rand() * opts.length)];
+        var nx = [cur[0] + pick[0], cur[1] + pick[1]];
+        body.push(nx); used[nx[0] * N + nx[1]] = true; prev = pick;
+      }
+      var seen = {}, blocked = 0;
+      body.forEach(function (bc) {
+        rays[bc[0] * N + bc[1]].forEach(function (id) { if (!seen[id]) { seen[id] = true; blocked++; } });
+      });
+      return { cells: body.slice().reverse(), dir: d, head: h, ray: cd[3], score: blocked * 3 + body.length * 0.15 + cd[3] * 0.15 + rand() * 0.5 };
+    }
+
+    while (filled < target) {
+      var cands = candidates();
+      if (!cands.length) break;
+      var best = null;
+      for (var k = 0; k < greed; k++) {
+        var cand = build(cands[Math.floor(rand() * cands.length)]);
+        if (!best || cand.score > best.score) best = cand;
+      }
+      var id = list.length;
+      list.push({ id: id, cells: best.cells, dir: best.dir, st: 0, d: 0, v: 0, shake: 0, flash: 0, hint: 0 });
+      best.cells.forEach(function (pc) { g[pc[0] * N + pc[1]] = id; });
+      var hr = best.head[0] + best.dir[0], hc = best.head[1] + best.dir[1];
+      while (inb(hr, hc)) { rays[hr * N + hc].push(id); hr += best.dir[0]; hc += best.dir[1]; }
+      filled += best.cells.length;
+    }
+    return { g: g, list: list };
+  }
+
+  function rayClear(a, g) {
+    var h = a.cells[a.cells.length - 1];
+    var r = h[0] + a.dir[0], c = h[1] + a.dir[1];
+    while (r >= 0 && c >= 0 && r < N && c < N) {
+      if (g[r * N + c] >= 0) return false;
+      r += a.dir[0]; c += a.dir[1];
+    }
+    return true;
+  }
+
+  function analyse(cand) {
+    var g = cand.g.slice(), rem = cand.list.slice(), depth = 0, free0 = 0;
+    while (rem.length) {
+      var fr = [], keep = [];
+      rem.forEach(function (a) { if (rayClear(a, g)) fr.push(a); else keep.push(a); });
+      if (!fr.length) break;
+      if (depth === 0) free0 = fr.length;
+      fr.forEach(function (a) { a.cells.forEach(function (c) { g[c[0] * N + c[1]] = -1; }); });
+      rem = keep; depth++;
+    }
+    return { depth: depth, free0: free0, solved: rem.length === 0 };
+  }
+
+  function generate() {
+    N = boardSize();
+    var s = diff();
+    var K = level <= 3 ? 1 : Math.min(60, 8 + Math.floor(s * 52));
+    var best = null, bestScore = -Infinity;
+    for (var k = 0; k < K; k++) {
+      var cand = genOnce(level * 7919 + 13 + k * 104729);
+      var an = analyse(cand);
+      var sc = an.solved ? an.depth * 1000 + cand.list.length * 10 - an.free0 : -1;
+      if (level <= 3) sc = 0;
+      if (sc > bestScore) { bestScore = sc; best = cand; }
+    }
+    grid = best.g;
+    arrows = best.list;
+  }
+
+  function pos(i) { return pad + (i + 0.5) * cs; }
+
+  function geom(a) {
+    var pts = a.cells.map(function (c) { return [pos(c[1]), pos(c[0])]; });
+    var cum = [0];
+    for (var i = 1; i < pts.length; i++) {
+      cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+    }
+    a.bodyLen = cum[cum.length - 1];
+    var head = pts[pts.length - 1], ext = (N + 2) * cs;
+    pts.push([head[0] + a.dir[1] * ext, head[1] + a.dir[0] * ext]);
+    cum.push(a.bodyLen + ext);
+    a.pts = pts; a.cum = cum;
+  }
+
+  function resize() {
+    var app = document.querySelector('.app');
+    var room = window.innerHeight - 440;
+    size = Math.floor(Math.max(250, Math.min(app.clientWidth, room, 560)));
+    wrap.style.width = size + 'px';
+    wrap.style.height = size + 'px';
+    dpr = Math.min(window.devicePixelRatio || 1, 2);
+    cv.width = Math.round(size * dpr);
+    cv.height = Math.round(size * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    cs = (size - 2 * pad) / N;
+    arrows.forEach(geom);
+  }
+
+  function pointAt(a, dist) {
+    var cum = a.cum, pts = a.pts;
+    if (dist <= 0) return pts[0];
+    if (dist >= cum[cum.length - 1]) return pts[pts.length - 1];
+    for (var i = 1; i < cum.length; i++) {
+      if (dist <= cum[i]) {
+        var t = (dist - cum[i - 1]) / (cum[i] - cum[i - 1]);
+        return [pts[i - 1][0] + (pts[i][0] - pts[i - 1][0]) * t, pts[i - 1][1] + (pts[i][1] - pts[i - 1][1]) * t];
+      }
+    }
+    return pts[pts.length - 1];
+  }
+
+  function slice(a, d0, d1) {
+    var out = [pointAt(a, d0)];
+    for (var i = 1; i < a.pts.length; i++) if (a.cum[i] > d0 && a.cum[i] < d1) out.push(a.pts[i]);
+    out.push(pointAt(a, d1));
+    return out;
+  }
+
+  function strokePts(pts, w, style) {
+    ctx.beginPath();
+    ctx.moveTo(pts[0][0], pts[0][1]);
+    for (var i = 1; i < pts.length; i++) ctx.lineTo(pts[i][0], pts[i][1]);
+    ctx.lineWidth = w;
+    ctx.strokeStyle = style;
+    ctx.stroke();
+  }
+
+  function drawArrow(a, time) {
+    var last = a.cum[a.cum.length - 1];
+    var d0 = a.d, d1 = Math.min(a.d + a.bodyLen, last);
+    if (d1 - d0 < 0.5) return;
+    var pts = slice(a, d0, d1);
+    var ox = 0, oy = 0;
+    if (a.shake > 0 && !RM) {
+      var s = Math.sin(time * 70) * cs * 0.09 * (a.shake / 0.4);
+      ox = s * a.dir[0]; oy = -s * a.dir[1];
+    }
+    ctx.save();
+    ctx.translate(ox, oy);
+    ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+
+    if (a.flash > 0) strokePts(pts, cs * 0.58, 'rgba(255,59,48,' + Math.min(1, a.flash / 0.6) + ')');
+    if (a.hint > 0) {
+      var pulse = 0.5 + 0.5 * Math.sin(time * 8);
+      strokePts(pts, cs * 0.6, 'rgba(47,125,246,' + (0.25 + 0.55 * pulse) * Math.min(1, a.hint) + ')');
+    }
+    strokePts(pts, cs * 0.26, INK);
+
+    var f = pts[pts.length - 1];
+    var dx = a.dir[1], dy = a.dir[0], px = -dy, py = dx;
+    ctx.beginPath();
+    ctx.moveTo(f[0] + dx * cs * 0.42, f[1] + dy * cs * 0.42);
+    ctx.lineTo(f[0] - dx * cs * 0.02 + px * cs * 0.27, f[1] - dy * cs * 0.02 + py * cs * 0.27);
+    ctx.lineTo(f[0] - dx * cs * 0.02 - px * cs * 0.27, f[1] - dy * cs * 0.02 - py * cs * 0.27);
+    ctx.closePath();
+    ctx.fillStyle = INK;
+    ctx.lineWidth = cs * 0.06;
+    ctx.strokeStyle = INK;
+    ctx.stroke();
+    ctx.fill();
+    ctx.restore();
+  }
+
+  function draw(time) {
+    ctx.clearRect(0, 0, size, size);
+    ctx.fillStyle = 'rgba(0,0,0,0.12)';
+    for (var r = 0; r < N; r++) for (var c = 0; c < N; c++) {
+      ctx.beginPath(); ctx.arc(pos(c), pos(r), cs * 0.045, 0, 6.2832); ctx.fill();
+    }
+    arrows.forEach(function (a) { if (a.st === 0) drawArrow(a, time); });
+    arrows.forEach(function (a) { if (a.st === 1) drawArrow(a, time); });
+    particles.forEach(function (p) {
+      ctx.globalAlpha = Math.max(0, p.life / p.max);
+      ctx.beginPath(); ctx.arc(p.x, p.y, cs * 0.06 * (0.5 + p.life / p.max), 0, 6.2832);
+      ctx.fillStyle = INK; ctx.fill();
+    });
+    ctx.globalAlpha = 1;
+  }
+
+  function showTimer() {
+    var chip = $('timer');
+    if (level < TIMER_FROM) { if (!chip.hidden) chip.hidden = true; return; }
+    if (chip.hidden) chip.hidden = false;
+    var s = Math.max(0, Math.ceil(timeLeft));
+    if (s !== lastShown) {
+      lastShown = s;
+      chip.textContent = s + 's';
+      chip.className = 'chip' + (s <= 5 ? ' low' : '');
+    }
+  }
+
+  function timeUp() {
+    hearts--; combo = 0; timeLeft = TIMER_SEC;
+    buzz();
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+    hud();
+    if (hearts <= 0) {
+      status = 'lost';
+      setTimeout(showLose, 500);
+    }
+  }
+
+  function update(dt) {
+    if (status === 'play' && level >= TIMER_FROM) {
+      if (hintFreeze > 0) hintFreeze = Math.max(0, hintFreeze - dt);
+      else {
+        timeLeft -= dt;
+        if (timeLeft <= 0) timeUp();
+      }
+      showTimer();
+    }
+    arrows.forEach(function (a) {
+      if (a.st === 1) {
+        a.v = Math.min(a.v + cs * 70 * dt, cs * 30);
+        a.d += a.v * dt;
+        if (a.d >= a.bodyLen + (N + 1) * cs) a.st = 2;
+      }
+      if (a.shake > 0) a.shake = Math.max(0, a.shake - dt);
+      if (a.flash > 0) a.flash = Math.max(0, a.flash - dt);
+      if (a.hint > 0) a.hint = Math.max(0, a.hint - dt);
+    });
+    for (var i = particles.length - 1; i >= 0; i--) {
+      var p = particles[i];
+      p.life -= dt; p.x += p.vx * dt; p.y += p.vy * dt; p.vy += cs * 6 * dt;
+      if (p.life <= 0) particles.splice(i, 1);
+    }
+  }
+
+  var lastT = performance.now();
+  function frame(t) {
+    var dt = Math.min(0.05, (t - lastT) / 1000);
+    lastT = t;
+    update(dt);
+    draw(t / 1000);
+    requestAnimationFrame(frame);
+  }
+
+  /* sound */
+  function ensureAudio() {
+    if (audio || !soundOn) return;
+    try { audio = new (window.AudioContext || window.webkitAudioContext)(); } catch (e) { audio = null; }
+  }
+  function beep(freq, type, dur, vol) {
+    if (!soundOn || !audio) return;
+    try {
+      var o = audio.createOscillator(), g = audio.createGain();
+      o.type = type; o.frequency.value = freq;
+      g.gain.setValueAtTime(vol, audio.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + dur);
+      o.connect(g); g.connect(audio.destination);
+      o.start(); o.stop(audio.currentTime + dur);
+    } catch (e) {}
+  }
+  var SCALE = [0, 2, 4, 7, 9, 12, 14, 16];
+  function popSound() {
+    var n = SCALE[Math.min(combo, SCALE.length - 1)];
+    beep(440 * Math.pow(2, n / 12), 'triangle', 0.16, 0.18);
+  }
+  function buzz() { beep(120, 'sawtooth', 0.22, 0.15); }
+  function winSound() {
+    [0, 4, 7, 12].forEach(function (n, i) {
+      setTimeout(function () { beep(523 * Math.pow(2, n / 12), 'triangle', 0.25, 0.18); }, i * 110);
+    });
+  }
+
+  /* game flow */
+  function hud() {
+    $('lvl').textContent = 'Level ' + level + ' / ' + MAX_LEVEL + ' · ' + N + '×' + N;
+    var h = '';
+    for (var i = 0; i < 3; i++) h += '<svg class="heart' + (i < hearts ? '' : ' lost') + '" viewBox="0 0 24 24"><path d="' + HEART + '"/></svg>';
+    $('hearts').innerHTML = h;
+    $('left').textContent = 'Arrows left: ' + left;
+    $('bar').style.width = (total ? (total - left) / total * 100 : 0) + '%';
+    $('hintBtn').textContent = 'Hint (' + hints + ')';
+    $('hintBtn').disabled = hints <= 0;
+    $('help').textContent = HELP_BASE + (level >= TIMER_FROM ? HELP_TIMER : '');
+    lastShown = -1;
+    showTimer();
+  }
+
+  function loadLevel() {
+    generate();
+    total = left = arrows.length;
+    hearts = 3; hints = 3; combo = 0; status = 'play'; particles = [];
+    timeLeft = TIMER_SEC; hintFreeze = 0;
+    $('overlay').hidden = true;
+    resize();
+    hud();
+  }
+
+  function blockerOf(a) {
+    var h = a.cells[a.cells.length - 1];
+    var r = h[0] + a.dir[0], c = h[1] + a.dir[1];
+    while (r >= 0 && c >= 0 && r < N && c < N) {
+      var id = grid[r * N + c];
+      if (id >= 0) return arrows[id];
+      r += a.dir[0]; c += a.dir[1];
+    }
+    return null;
+  }
+
+  function burst(a) {
+    var h = a.pts[a.cells.length - 1];
+    for (var i = 0; i < 10; i++) {
+      var ang = Math.random() * 6.2832, sp = cs * (2 + Math.random() * 4);
+      particles.push({ x: h[0], y: h[1], vx: Math.cos(ang) * sp, vy: Math.sin(ang) * sp, life: 0.45, max: 0.45 });
+    }
+  }
+
+  function launch(a) {
+    a.st = 1; a.v = cs * 6; a.hint = 0;
+    a.cells.forEach(function (c) { grid[c[0] * N + c[1]] = -1; });
+    burst(a);
+    left--; combo++;
+    timeLeft = TIMER_SEC;
+    popSound();
+    hud();
+    if (left === 0) {
+      status = 'won';
+      setTimeout(showWin, 750);
+    }
+  }
+
+  function fail(a, b) {
+    hearts--; combo = 0;
+    a.shake = 0.4; b.flash = 0.6;
+    buzz();
+    try { if (navigator.vibrate) navigator.vibrate(60); } catch (e) {}
+    hud();
+    if (hearts <= 0) {
+      status = 'lost';
+      setTimeout(showLose, 650);
+    }
+  }
+
+  function setStars(n) {
+    var h = '';
+    for (var i = 0; i < 3; i++) h += '<svg class="' + (i < n ? 'on' : '') + '" viewBox="0 0 24 24"><path d="' + STAR + '"/></svg>';
+    $('stars').innerHTML = h;
+    $('stars').hidden = false;
+  }
+
+  function showWin() {
+    winSound();
+    var claim = 'Take a screenshot of this screen and of your YouTube subscription, then email both to claim your chance to win a gift.';
+    if (level === PRIZE_LEVEL) {
+      setStars(3);
+      $('ovTitle').textContent = 'You finished 100 levels!';
+      $('ovMsg').textContent = claim;
+      $('ovMail').hidden = false;
+      $('ovBtn').textContent = 'Keep playing';
+    } else if (level >= MAX_LEVEL) {
+      setStars(3);
+      $('ovTitle').textContent = 'Legend! All 1000 levels done!';
+      $('ovMsg').textContent = claim;
+      $('ovMail').hidden = false;
+      $('ovBtn').textContent = 'Play again from level 1';
+    } else {
+      setStars(hearts);
+      $('ovTitle').textContent = hearts === 3 ? 'Perfect!' : hearts === 2 ? 'Great job!' : 'Phew, made it!';
+      $('ovMsg').textContent = 'Level ' + level + ' complete.';
+      $('ovMail').hidden = true;
+      $('ovBtn').textContent = 'Next level';
+    }
+    $('overlay').hidden = false;
+  }
+
+  function showLose() {
+    $('stars').hidden = true;
+    $('ovMail').hidden = true;
+    $('ovTitle').textContent = 'Out of hearts!';
+    $('ovMsg').textContent = 'No worries, try this level again.';
+    $('ovBtn').textContent = 'Try again';
+    $('overlay').hidden = false;
+  }
+
+  function copyEmail(btn) {
+    var old = btn.getAttribute('data-label') || btn.textContent;
+    btn.setAttribute('data-label', old);
+    function done(ok) {
+      btn.textContent = ok ? 'Copied!' : 'Press and hold to copy';
+      setTimeout(function () { btn.textContent = old; }, 1800);
+    }
+    function fallback() {
+      var el = btn.parentNode.querySelector('.email');
+      if (el) {
+        try {
+          var r = document.createRange(); r.selectNodeContents(el);
+          var sel = window.getSelection(); sel.removeAllRanges(); sel.addRange(r);
+        } catch (e) {}
+      }
+      done(false);
+    }
+    try {
+      navigator.clipboard.writeText(EMAIL).then(function () { done(true); }, fallback);
+    } catch (e) { fallback(); }
+  }
+
+  cv.addEventListener('pointerdown', function (e) {
+    if (status !== 'play') return;
+    var rect = cv.getBoundingClientRect();
+    var x = (e.clientX - rect.left) * (size / rect.width);
+    var y = (e.clientY - rect.top) * (size / rect.height);
+    var c = Math.floor((x - pad) / cs), r = Math.floor((y - pad) / cs);
+    if (r < 0 || c < 0 || r >= N || c >= N) return;
+    var id = grid[r * N + c];
+    if (id < 0) return;
+    ensureAudio();
+    var a = arrows[id], b = blockerOf(a);
+    if (b) fail(a, b); else launch(a);
+  });
+
+  $('hintBtn').addEventListener('click', function () {
+    if (status !== 'play' || hints <= 0) return;
+    var free = arrows.filter(function (a) { return a.st === 0 && !blockerOf(a); });
+    if (!free.length) return;
+    free[Math.floor(Math.random() * free.length)].hint = 2.6;
+    hints--;
+    hintFreeze = HINT_FREEZE;
+    hud();
+  });
+
+  $('restartBtn').addEventListener('click', function () { loadLevel(); });
+
+  $('soundBtn').addEventListener('click', function () {
+    soundOn = !soundOn;
+    $('soundBtn').textContent = 'Sound: ' + (soundOn ? 'On' : 'Off');
+    if (soundOn) { ensureAudio(); beep(660, 'triangle', 0.12, 0.15); }
+  });
+
+  $('ovBtn').addEventListener('click', function () {
+    if (status === 'won') {
+      level = level >= MAX_LEVEL ? 1 : level + 1;
+      try { localStorage.setItem('arrowescape.level', String(level)); } catch (e) {}
+    }
+    loadLevel();
+  });
+
+  $('copyBtn').addEventListener('click', function () { copyEmail($('copyBtn')); });
+  $('ovCopy').addEventListener('click', function () { copyEmail($('ovCopy')); });
+
+  [['ytLink', 'youtube'], ['igLink', 'instagram']].forEach(function (p) {
+    if (LINKS[p[1]]) { $(p[0]).href = LINKS[p[1]]; $(p[0]).hidden = false; }
+  });
+
+  window.addEventListener('resize', resize);
+  loadLevel();
+  requestAnimationFrame(frame);
+})();
+</script>
+
+</body>
+</html>
